@@ -360,6 +360,9 @@ struct AddressBar: View {
                         }
                     }
                     .padding(.horizontal, 6)
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: beginEditing)
+                    .help("Seleccionar la dirección (Ctrl+L)")
                     Breadcrumbs(url: tab.url, volumes: prefs.volumes, clouds: prefs.cloudDrives,
                                 navigate: { tab.navigate(to: $0) })
                         .equatable()
@@ -372,13 +375,29 @@ struct AddressBar: View {
             }
         }
         .frame(height: 26)
+        .contextMenu {
+            Button("Copiar dirección") { copyAddress() }
+            Button("Editar dirección") { beginEditing() }
+        }
         .onChange(of: state.editAddressRequest) { _ in beginEditing() }
     }
 
     private func beginEditing() {
         text = tab.isThisPC ? "Este equipo" : tab.url.path
         editing = true
-        DispatchQueue.main.async { focused = true }
+        DispatchQueue.main.async {
+            focused = true
+            // Toda la ruta queda seleccionada, lista para copiar o reemplazar, como en Windows.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                (state.window?.firstResponder as? NSTextView)?.selectAll(nil)
+            }
+        }
+    }
+
+    private func copyAddress() {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(tab.isThisPC ? "Este equipo" : tab.url.path, forType: .string)
     }
 }
 

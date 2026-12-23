@@ -27,7 +27,7 @@ Explorador de archivos estilo Windows para macOS, nativo en Swift y sin dependen
 
 No funciona en macOS 12 Monterey ni anteriores: usa funciones de macOS 13.
 
-## Funciones (versión 0.9 beta)
+## Funciones
 
 - **Cinta de opciones** como la de Windows 10, con las pestañas Archivo, Inicio, Compartir y Vista:
   - **Inicio:** anclar al Acceso rápido; copiar, cortar y pegar; copiar ruta de acceso; pegar acceso directo; mover a, copiar a, eliminar, cambiar nombre; nueva carpeta, nuevo elemento; propiedades, abrir con; seleccionar todo, ninguno, invertir.
@@ -39,7 +39,7 @@ No funciona en macOS 12 Monterey ni anteriores: usa funciones de macOS 13.
   - Extraer todo (en archivos ZIP).
 - **Este equipo**, como en Windows: carpetas, discos con barra de espacio libre y ubicaciones de red. «Disco local» abre la raíz real del disco.
 - **Pestañas** y **varias ventanas**.
-- **Barra de direcciones** al estilo «Este equipo › Disco local › …». Haz clic en el espacio vacío (o `Ctrl+L`) para escribir una ruta, `\\servidor\carpeta` o `smb://servidor/carpeta`.
+- **Barra de direcciones** al estilo «Este equipo › Disco local › …». Haz clic en el espacio vacío (o `Ctrl+L`) para escribir una ruta, `\\servidor\carpeta` o `smb://servidor/carpeta`. Toda la ruta queda seleccionada para copiarla con `Ctrl+C`; con clic derecho también está *Copiar dirección*.
 - **Botones de navegación:** Atrás (carpeta anterior), Adelante, ubicaciones recientes y Subir (carpeta superior).
 - **Carpetas amarillas** como en Windows, y **miniaturas** de fotos, PDF, videos y documentos en las vistas de iconos.
 - **Aviso de actualizaciones:** al abrirla revisa una vez al día si hay una versión nueva en GitHub (se puede desactivar en el menú Archivo).

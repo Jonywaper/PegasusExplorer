@@ -197,25 +197,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
-        // SE_KEYS="125,125,124": pulsa esas teclas (códigos de tecla) para probar el teclado.
-        if let keys = env["SE_KEYS"]?.split(separator: ",").compactMap({ UInt16($0) }) {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
-                guard let window = AppState.active?.window else { return }
-                debugLog("prueba de teclas: \(keys)")
-                for code in keys {
-                    if let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
-                                                    timestamp: ProcessInfo.processInfo.systemUptime,
-                                                    windowNumber: window.windowNumber, context: nil,
-                                                    characters: "", charactersIgnoringModifiers: "",
-                                                    isARepeat: false, keyCode: code) {
-                        // Directo al manejador: una app en segundo plano no recibe teclas por la cola.
-                        debugLog("tecla \(code): manejada=\(KeyboardShortcuts.handle(event)) selección=\(AppState.active?.currentTab.selection.count ?? -1)")
-                        if let w = AppState.active?.window {
-                            debugLog("  ventana evento=\(event.window === w) hoja=\(w.sheetParent != nil) modal=\(NSApp.modalWindow != nil) foco=\(w.firstResponder.map { String(describing: type(of: $0)) } ?? "nil") activa=\(AppState.active != nil) misma=\(AppState.active?.window === event.window) flags=\(event.modifierFlags.rawValue)")
-                        }
-                    } else { debugLog("tecla \(code): no se pudo crear el evento") }
+        // SE_KEYS="125,125,ctrl+8": pulsa esas teclas (códigos de tecla, con o sin Ctrl) para probar el teclado.
+        if let keys = env["SE_KEYS"]?.split(separator: ",").map(String.init) {
+            // Encadenadas: cada tecla espera a que la anterior ya se haya atendido.
+            func press(_ index: Int, after delay: Double) {
+                guard index < keys.count else { return }
+                let key = keys[index]
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                    defer { press(index + 1, after: 0.25) }
+                    let control = key.hasPrefix("ctrl+")
+                    guard let window = AppState.active?.window,
+                          let code = UInt16(control ? String(key.dropFirst(5)) : key),
+                          let event = NSEvent.keyEvent(with: .keyDown, location: .zero,
+                                                       modifierFlags: control ? .control : [],
+                                                       timestamp: ProcessInfo.processInfo.systemUptime,
+                                                       windowNumber: window.windowNumber, context: nil,
+                                                       characters: "", charactersIgnoringModifiers: "",
+                                                       isARepeat: false, keyCode: code) else { return }
+                    let focus = window.firstResponder.map { String(describing: type(of: $0)) } ?? "nil"
+                    let selected = (window.firstResponder as? NSTextView).map { "\($0.selectedRange().length) de \($0.string.utf16.count)" } ?? "-"
+                    // Directo al manejador: una app en segundo plano no recibe teclas por la cola.
+                    let handled = KeyboardShortcuts.handle(event)
+                    debugLog("tecla \(key): manejada=\(handled) foco=\(focus) texto seleccionado=\(selected) archivos=\(AppState.active?.currentTab.selection.count ?? -1)")
                 }
             }
+            press(0, after: 2.0)
         }
         // SE_DROP="origen1|origen2=>carpeta[=>deshacer]": suelta archivos como si se arrastraran (para probar).
         if let drop = env["SE_DROP"] {
@@ -276,7 +282,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
+        // SE_AT="5": segundos hasta la captura (3 si no se indica).
+        DispatchQueue.main.asyncAfter(deadline: .now() + (env["SE_AT"].flatMap(Double.init) ?? 3.0)) {
             if env["SE_CLICK"] != nil { print("ubicación:", AppState.active?.currentTab.url.absoluteString ?? "-") }
             if env["SE_SIZES"] != nil, let window = AppState.active?.window, let view = window.contentView {
                 print("ventana:", window.frame.size, "mínimo ventana:", window.minSize,
@@ -311,6 +318,21 @@ enum KeyboardShortcuts {
         static let digits: [UInt16: Int] = [18: 1, 19: 2, 20: 3, 21: 4, 23: 5, 22: 6, 26: 7, 28: 8, 25: 9]
     }
 
+    /// Ctrl+C, X, V, A y Z dentro de un campo de texto, como en Windows (Cmd ya lo maneja macOS).
+    private static func handleTextShortcut(_ event: NSEvent, flags: NSEvent.ModifierFlags) -> Bool {
+        guard flags == [.control] else { return false }
+        let action: Selector
+        switch event.keyCode {
+        case Key.c: action = #selector(NSText.copy(_:))
+        case Key.x: action = #selector(NSText.cut(_:))
+        case Key.v: action = #selector(NSText.paste(_:))
+        case Key.a: action = #selector(NSText.selectAll(_:))
+        case Key.z: action = Selector(("undo:"))
+        default: return false
+        }
+        return NSApp.sendAction(action, to: event.window?.firstResponder, from: nil)
+    }
+
     static func handle(_ event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
             .subtracting([.function, .numericPad, .capsLock])
@@ -325,7 +347,7 @@ enum KeyboardShortcuts {
         guard let window = event.window ?? NSApp.keyWindow ?? AppState.active?.window, window.sheetParent == nil, NSApp.modalWindow == nil,
               let state = AppState.active, state.window === window else { return false }
         // Mientras se escribe en la barra de direcciones o en la búsqueda, el teclado es del campo de texto.
-        if window.firstResponder is NSText { return false }
+        if window.firstResponder is NSText { return handleTextShortcut(event, flags: flags) }
 
         let tab = state.currentTab
         let selection = state.selectedURLs
@@ -479,6 +501,8 @@ enum Watchdog {
     private static var lastBeat = Date()
     private static var context = ""
     private static var reported = false
+    /// En segundo plano macOS frena la app para ahorrar energía (App Nap): eso no es un bloqueo.
+    private static var active = false
     private static let lock = NSLock()
 
     static func start() {
@@ -491,14 +515,18 @@ enum Watchdog {
             let text = "carpeta=\(tab?.url.path ?? "-") vista=\(tab?.viewMode.rawValue ?? "-") elementos=\(tab?.items.count ?? 0) "
                 + "ventana=\(Int(frame.width))x\(Int(frame.height)) barras=\(NSScroller.preferredScrollerStyle == .legacy ? "fijas" : "superpuestas") "
                 + "panel=\(UserDefaults.standard.double(forKey: "sidebarWidth"))"
-            lock.lock(); lastBeat = Date(); context = text; reported = false; lock.unlock()
+            let isActive = NSApp.isActive
+            lock.lock(); lastBeat = Date(); context = text; reported = false; active = isActive; lock.unlock()
         }
         RunLoop.main.add(beat, forMode: .common)
+        NotificationCenter.default.addObserver(forName: NSApplication.willResignActiveNotification, object: nil, queue: nil) { _ in
+            lock.lock(); active = false; lock.unlock()
+        }
         let thread = Thread {
             while true {
                 Thread.sleep(forTimeInterval: 2)
                 lock.lock()
-                let stalled = Date().timeIntervalSince(lastBeat) > 4 && !reported
+                let stalled = active && Date().timeIntervalSince(lastBeat) > 4 && !reported
                 let text = context
                 if stalled { reported = true }
                 lock.unlock()
